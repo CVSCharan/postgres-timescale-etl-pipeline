@@ -1,7 +1,7 @@
 import { Client } from 'pg';
 import { randomUUID } from 'crypto';
 
-const SOURCE_DB = "postgresql://user:password@localhost:5432/source_db";
+const SOURCE_DB = "postgresql://user:password@localhost:5434/source_db";
 
 async function seed() {
   console.log("Connecting to Source DB...");
