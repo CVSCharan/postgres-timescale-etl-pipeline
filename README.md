@@ -41,9 +41,10 @@ postgres-timescale-etl-pipeline/
 ## Prerequisites
 
 - [Bun](https://bun.sh/) runtime (or Node.js 18+)
-- PostgreSQL client tools (`psql`) for SQL scripts
+- (Optional) PostgreSQL client tools (`psql`) - *Now replaced by internal JS runner*
 - Source database with existing `PriceHistory` + `Instrument` tables
 - Target TimescaleDB instance with `timescaledb` extension
+- (Optional) Docker Desktop for local testing
 
 ## Quick Start
 
@@ -92,6 +93,8 @@ npm run pipeline
 | `npm run validate` | Run 7 programmatic data integrity assertions |
 | `npm run post-load` | Create indexes, enable compression, run ANALYZE |
 | `npm run pipeline` | Run all steps in sequence |
+| `npm run test:small` | Seed ~10k rows and run pipeline for local testing |
+| `npm run test:medium` | Seed ~100k rows and run pipeline for load testing |
 | `npm run typecheck` | TypeScript compilation check |
 
 ## CLI Options (migrate)

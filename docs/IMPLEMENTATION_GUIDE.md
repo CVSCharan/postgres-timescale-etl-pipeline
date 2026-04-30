@@ -14,6 +14,7 @@
 | DB Driver | **pg** (node-postgres) | Industry standard PostgreSQL client |
 | COPY Protocol | **pg-copy-streams** | Native COPY wire protocol as Node streams |
 | Env Loading | **dotenv** | Loads `.env` into `process.env` |
+| Styling | **chalk** | Vibrant, production-ready console logging |
 
 ### Why Not Prisma for ETL?
 
@@ -39,6 +40,25 @@ src/validate.ts ───► src/config.ts
 ```
 
 `migrate.ts` and `validate.ts` are independent entry points sharing `config`, `db`, and `logger`.
+
+### `scripts/run-sql.ts` — SQL Runner
+
+**Purpose:** Executes `.sql` files using the `pg` driver, removing the need for an external `psql` binary.
+
+**Features:**
+- Filters out `psql` meta-commands (lines starting with `\`).
+- Strips SQL comments (lines starting with `--`).
+- Handles basic statement splitting by `;`.
+- Provides graceful error handling for "already exists" DDL errors.
+
+### `scripts/benchmark.ts` — Load Testing
+
+**Purpose:** Generates high-volume mock data for testing the pipeline at scale.
+
+**Parameters:**
+- `small`: Seeds ~10,000 rows.
+- `medium`: Seeds ~100,000 rows.
+- Uses 1-minute intervals to maximize row density per month.
 
 ---
 

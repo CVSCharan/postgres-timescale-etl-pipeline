@@ -8,9 +8,10 @@
 ## Prerequisites Checklist
 
 - [ ] **Bun** runtime installed (`curl -fsSL https://bun.sh/install | bash`)
-- [ ] **psql** client available (`brew install postgresql` / `apt install postgresql-client`)
-- [ ] Source PostgreSQL database accessible (has `PriceHistory` + `Instrument` tables)
-- [ ] Target TimescaleDB instance running with `timescaledb` extension available
+- [ ] (Optional) **psql** client (Internal runner `scripts/run-sql.ts` is used by default)
+- [ ] Source PostgreSQL database accessible
+- [ ] Target TimescaleDB instance running
+- [ ] Docker Desktop (Optional, for local testing)
 - [ ] Both connection strings ready (DSN format)
 
 ---
@@ -240,17 +241,31 @@ Automate with cron:
 0 2 * * * cd /path/to/repo && export $(grep -v '^#' .env | xargs) && bun run src/migrate.ts --from $(date +\%Y-\%m) --to $(date +\%Y-\%m) >> /var/log/etl-pipeline.log 2>&1
 ```
 
+## Local Testing with Docker
+
+A `docker-compose.yml` is provided to spin up test databases instantly.
+
+```bash
+# 1. Start containers
+docker compose up -d
+
+# 2. Run a small batch test (Seeds ~10k rows + migrates)
+npm run test:small
+
+# 3. Run a medium batch test (Seeds ~100k rows + migrates)
+npm run test:medium
+```
+
 ---
 
 ## Quick Reference: npm Scripts
 
-| Command | Description | Target |
-|---|---|---|
-| `npm run preflight` | Source DB health checks | Source |
-| `npm run setup` | Create hypertable + staging | Target |
-| `npm run migrate` | Run ETL pipeline | Both |
-| `npm run migrate:dry-run` | Preview without moving data | Source |
-| `npm run validate` | 7 integrity assertions | Both |
-| `npm run post-load` | Indexes + compression | Target |
-| `npm run pipeline` | All steps in sequence | Both |
-| `npm run typecheck` | TypeScript compilation check | — |
+| Command | Description |
+|---|---|
+| `npm run pipeline` | Run all steps in sequence |
+| `npm run test:small` | Benchmark with 10k rows |
+| `npm run test:medium` | Benchmark with 100k rows |
+| `npm run migrate` | Core ETL process |
+| `npm run validate` | Run integrity checks |
+| `npm run setup` | Create hypertable + staging |
+| `npm run post-load` | Indexes + compression |

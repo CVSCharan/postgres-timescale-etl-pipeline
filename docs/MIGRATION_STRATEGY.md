@@ -2,8 +2,8 @@
 
 **Project:** `postgres-timescale-etl-pipeline`
 **Last Updated:** 2026-04-30
-**Runtime:** TypeScript (Bun) + `pg-copy-streams`
-**Status:** Production-Ready
+**Runtime:** TypeScript (Bun) + `pg-copy-streams` + `chalk`
+**Status:** Production-Ready (psql-free)
 
 ---
 
@@ -87,6 +87,7 @@ model PriceHistory {
 
                                     Orchestrated by: src/migrate.ts
                                     Protocol: pg-copy-streams (PostgreSQL COPY wire protocol)
+                                    SQL Runner: scripts/run-sql.ts (Internal JS runner, psql-free)
 ```
 
 ### Why TypeScript + `pg-copy-streams`?

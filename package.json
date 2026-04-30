@@ -5,13 +5,15 @@
   "description": "Production ETL pipeline for migrating PriceHistory OHLCV data from PostgreSQL (Prisma) to TimescaleDB",
   "type": "module",
   "scripts": {
-    "preflight": "psql $SOURCE_DATABASE_URL -f sql/00-preflight.sql",
-    "setup": "psql $TIMESCALE_DATABASE_URL -f sql/01-create-target.sql",
+    "preflight": "bun run scripts/run-sql.ts $SOURCE_DATABASE_URL sql/00-preflight.sql",
+    "setup": "bun run scripts/run-sql.ts $TIMESCALE_DATABASE_URL sql/01-create-target.sql",
     "migrate": "bun run src/migrate.ts",
     "migrate:dry-run": "bun run src/migrate.ts --dry-run",
     "validate": "bun run src/validate.ts",
-    "post-load": "psql $TIMESCALE_DATABASE_URL -f sql/04-post-load.sql",
+    "post-load": "bun run scripts/run-sql.ts $TIMESCALE_DATABASE_URL sql/04-post-load.sql",
     "pipeline": "npm run preflight && npm run setup && npm run migrate && npm run validate && npm run post-load",
+    "test:small": "bun run scripts/benchmark.ts small && npm run pipeline",
+    "test:medium": "bun run scripts/benchmark.ts medium && npm run pipeline",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
