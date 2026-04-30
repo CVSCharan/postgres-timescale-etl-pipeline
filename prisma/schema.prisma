@@ -1,0 +1,3074 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearchPostgres"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// A. VENDOR & MULTI-TENANCY
+// ============================================================
+model Vendor {
+  id                   String                    @id @default(cuid())
+  code                 String                    @unique
+  name                 String
+  legalName            String?
+  status               VendorStatus              @default(ACTIVE)
+  maxStaff             Int                       @default(100)
+  maxUsers             Int                       @default(10000)
+  maxAccounts          Int                       @default(50000)
+  maxServers           Int                       @default(5)
+  settings             Json?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  ecnEnabled           Boolean                   @default(false) // from ConfigECNCommon
+  staff                Staff[]
+  users                User[]
+  tradingAccounts      TradingAccount[]
+  tradingGroups        TradingGroup[]
+  serverAllocations    VendorServerAllocation[]
+  configs              VendorConfig[]
+  instrumentMappings   VendorInstrumentMapping[]
+  marginProfiles       MarginProfile[]
+  fundTransactions     FundTransaction[]
+  auditLogs            AuditLog[]
+  ledgerAccounts       LedgerAccount[]
+  liquidityProviders   LiquidityProvider[]
+  accountGroups        AccountGroup[]
+  marketDataFeeders    MarketDataFeeder[]
+  liquidityGateways    LiquidityGateway[]
+  serverPlugins        ServerPlugin[]
+  reportTemplates      ReportTemplate[]
+  routingRules         RoutingRule[]
+  historySyncConfigs   HistorySyncConfig[]
+  subscriptionProducts SubscriptionProduct[]
+  firewallRules        VendorFirewallRule[]
+  timeConfig           VendorTimeConfig?
+  holidays             TradingHoliday[]
+  emailConfigs         VendorEmailConfig[]
+  webServiceConfig     VendorWebServiceConfig?
+  automationRules      AutomationRule[]
+  vpsConfig            VendorVpsConfig?
+
+  @@index([status])
+}
+
+model VendorConfig {
+  id              String              @id @default(cuid())
+  vendorId        String
+  provider        String
+  label           String
+  endpoint        String
+  apiStyle        String              @default("REST")
+  routingMode     RoutingMode         @default(HYBRID)
+  credentials     Json
+  params          Json?
+  isActive        Boolean             @default(true)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  vendor          Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  orders          Order[]
+  deals           Deal[]
+  executionEvents ExecutionEvent[]
+  executionRoutes ExecutionRoute[]
+  gatewayLogs     GatewayMessageLog[]
+
+  @@unique([vendorId, provider, label])
+  @@index([vendorId, isActive])
+}
+
+model LiquidityProvider {
+  id          String                  @id @default(cuid())
+  vendorId    String
+  code        String
+  name        String
+  endpoint    String?
+  status      LiquidityProviderStatus @default(ACTIVE)
+  settings    Json?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+  vendor      Vendor                  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  quoteTicks  QuoteTick[]
+  routes      ExecutionRoute[]
+  gatewayLogs GatewayMessageLog[]
+
+  @@unique([vendorId, code])
+  @@index([vendorId, status])
+}
+
+model VendorInstrumentMapping {
+  id               String     @id @default(cuid())
+  vendorId         String
+  instrumentId     String
+  externalSymbol   String
+  externalId       String?
+  externalExchange String?
+  metadata         Json?
+  isActive         Boolean    @default(true)
+  vendor           Vendor     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  instrument       Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, instrumentId])
+  @@unique([vendorId, externalSymbol])
+  @@index([vendorId])
+}
+
+// ============================================================
+// B. INFRASTRUCTURE
+// ============================================================
+model Server {
+  id                String                   @id @default(cuid())
+  serverKey         String                   @unique
+  region            String
+  availabilityZone  String
+  privateIp         String
+  publicIp          String?
+  wsEndpoint        String
+  httpEndpoint      String?
+  environment       Environment
+  version           String?
+  status            ServerStatus             @default(ONLINE)
+  type              ServerType               @default(TRADE)
+  startedAt         DateTime
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  // Common network fields
+  login             Int?
+  passwordHash      String?
+  adapter           String?
+  latitude          Decimal?                 @db.Decimal(10, 8)
+  longitude         Decimal?                 @db.Decimal(11, 8)
+  addresses         Json?
+  binds             Json?
+  points            Json?
+  serviceTime       Int?                     @default(227)
+  failoverMode      Int?                     @default(1)
+  failoverTime      Int?                     @default(180)
+  // Type-specific config (1:1, only one populated per server type)
+  tradeConfig       ServerTradeConfig?
+  backupConfig      ServerBackupConfig?
+  historyConfig     ServerHistoryConfig?
+  accessConfig      ServerAccessConfig?
+  //                Relations
+  shards            MarketShard[]
+  capacity          ServerCapacity?
+  health            ServerHealth?
+  security          ServerSecurity?
+  sessions          UserSessionAllocation[]
+  vendorAllocations VendorServerAllocation[]
+  tradingAccounts   TradingAccount[]
+  tradingGroups     TradingGroup[]
+  serverPlugins     ServerPlugin[]
+  reportTemplates   ReportTemplate[]
+
+  @@index([region])
+  @@index([status])
+  @@index([type])
+}
+
+model ServerTradeConfig {
+  id                 String @id @default(cuid())
+  serverId           String @unique
+  demoMode           Int    @default(0)
+  demoPeriod         Int    @default(30)
+  overnightTime      Int    @default(149)
+  overnightMode      Int    @default(0)
+  totalUsers         Int?
+  totalUsersReal     Int?
+  totalDeals         Int?
+  totalOrders        Int?
+  totalOrdersHistory Int?
+  totalPositions     Int?
+  loginsRange        Json?
+  ordersRange        Json?
+  dealsRange         Json?
+  server             Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+model ServerBackupConfig {
+  id               String  @id @default(cuid())
+  serverId         String  @unique
+  backupPairServer Int?
+  backupFlags      Int?
+  backupPath       String?
+  backupPeriod     Int?
+  backupTtl        Int?
+  backupTimeFull   Int?
+  sqlExport        Json?
+  server           Server  @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+model ServerHistoryConfig {
+  id              String @id @default(cuid())
+  serverId        String @unique
+  datafeedTimeout Int    @default(10)
+  newsMaxCount    Int    @default(16384)
+  server          Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+model ServerAccessConfig {
+  id                   String @id @default(cuid())
+  serverId             String @unique
+  accessPriority       Int    @default(0)
+  antifloodEnable      Int    @default(1)
+  antifloodConnects    Int    @default(100)
+  antifloodErrors      Int    @default(10)
+  balancingConnections Int?
+  balancingPriority    Int?
+  accessMask           Int    @default(511)
+  accessFlags          Int?
+  accessServers        Json?
+  server               Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+model VendorServerAllocation {
+  id             String   @id @default(cuid())
+  vendorId       String
+  serverId       String
+  priority       Int      @default(0)
+  maxConnections Int      @default(500)
+  isActive       Boolean  @default(true)
+  allocatedAt    DateTime @default(now())
+  vendor         Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  server         Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, serverId])
+  @@index([vendorId])
+  @@index([serverId])
+}
+
+model ServerCapacity {
+  id                   String   @id @default(cuid())
+  serverId             String   @unique
+  activeConnections    Int      @default(0)
+  maxConnections       Int      @default(1000)
+  cpuUsage             Float    @default(0.0)
+  memoryUsage          Float    @default(0.0)
+  eventLoopLatency     Float    @default(0.0)
+  ordersPerSecond      Float    @default(0.0)
+  messageThroughput    Float    @default(0.0)
+  lastHeartbeat        DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  // Additional performance metrics
+  perfConnectsMax      Int?
+  perfConnectsCritical Int?
+  perfCpuMax           Int?
+  perfCpuCritical      Int?
+  perfMemoryMin        Int?
+  perfMemoryCritical   Int?
+  perfNetworkMax       Int?
+  perfNetworkCritical  Int?
+  perfSocketsMax       Int?
+  perfSocketsCritical  Int?
+  server               Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+model ServerHealth {
+  id                     String       @id @default(cuid())
+  serverId               String       @unique
+  healthStatus           HealthStatus @default(HEALTHY)
+  heartbeatLatencyMs     Float        @default(0.0)
+  packetLossPercent      Float        @default(0.0)
+  wsHandshakeFailureRate Float        @default(0.0)
+  orderAckLatencyMs      Float        @default(0.0)
+  lastChecked            DateTime     @default(now())
+  // OS and hardware info
+  osName                 String?
+  osVersion              String?
+  osBuild                String?
+  osLastBoot             DateTime?
+  osLastUpdate           DateTime?
+  cpuName                String?
+  cpuNumber              Int?
+  cpuFreqMax             Int?
+  memoryTotal            Int?
+  memoryFree             Int?
+  memoryCritical         Int?
+  hddSize                Int?
+  hddFree                Int?
+  hddCritical            Int?
+  hddReadSpeed           Int?
+  hddReadCritical        Int?
+  hddWriteSpeed          Int?
+  hddWriteCritical       Int?
+  problemDevices         Json?
+  server                 Server       @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+model ServerSecurity {
+  id                   String   @id @default(cuid())
+  serverId             String   @unique
+  signingKeyId         String
+  keyRotationVersion   Int
+  allowedTokenAudience String?
+  mTlsFingerprint      String?
+  createdAt            DateTime @default(now())
+  server               Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+model MarketShard {
+  id               String     @id @default(cuid())
+  serverId         String
+  assetClass       AssetClass
+  supportedSymbols String?
+  createdAt        DateTime   @default(now())
+  server           Server     @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([assetClass])
+}
+
+model UserSessionAllocation {
+  id           String    @id @default(cuid())
+  userId       String
+  serverId     String
+  connectionId String?
+  tokenExpiry  DateTime
+  allocatedAt  DateTime  @default(now())
+  lastPing     DateTime?
+  server       Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, connectionId])
+  @@index([serverId])
+}
+
+// ============================================================
+// C. STAFF HIERARCHY & ROLES
+// ============================================================
+model Staff {
+  id                           String                @id @default(cuid())
+  vendorId                     String
+  login                        String?               @unique
+  mailboxName                  String?
+  email                        String                @unique
+  name                         String
+  dob                          DateTime
+  password                     String
+  roleId                       String
+  phone                        String                @unique
+  type                         StaffType             @default(MANAGER)
+  parentStaffId                String?
+  fcmToken                     String?
+  refreshToken                 String?
+  photo                        String?
+  address                      String?
+  isActive                     Boolean               @default(true)
+  currency                     String                @default("INR")
+  createdAt                    DateTime              @default(now())
+  updatedAt                    DateTime              @updatedAt
+  // Manager specific fields
+  requestLimitLogs             Int                   @default(0)
+  requestLimitReports          Int                   @default(0)
+  mt5Rights                    Json?
+  mt5GroupsRaw                 Json?
+  mt5ReportsRaw                Json?
+  vendor                       Vendor                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  role                         Role                  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  parent                       Staff?                @relation("StaffHierarchy", fields: [parentStaffId], references: [id])
+  children                     Staff[]               @relation("StaffHierarchy")
+  users                        User[]
+  platformCharges              StaffPlatformCharges?
+  staffTradeActions            StaffTradeAction[] // @deprecated
+  session                      StaffSession[]
+  series                       StaffUserIdSeries?
+  wallet                       StaffWallet?
+  supportTickets               SupportTicket[]
+  fundTransactions             FundTransaction[]
+  tradingGroups                TradingGroup[]
+  tradingGroupAssignments      StaffTradingGroup[]
+  ipRanges                     StaffIpRange[]
+  reportAccess                 StaffReportAccess[]
+  permissions                  StaffPermission[]
+  reviewedKycDocuments         KycDocument[]         @relation("KycReviewedBy")
+  dealerInterventionsRequested DealerIntervention[]  @relation("DealerRequestedBy")
+  dealerInterventionsAssigned  DealerIntervention[]  @relation("DealerAssignedTo")
+  dealerActions                DealerAction[]        @relation("DealerActions")
+
+  @@index([vendorId])
+  @@index([email, phone])
+  @@index([roleId])
+  @@index([parentStaffId])
+  @@index([login])
+}
+
+model StaffSession {
+  id           String   @id @default(cuid())
+  staffId      String
+  deviceId     String   @unique
+  platform     String
+  refreshToken String
+  fcmToken     String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  staff        Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+}
+
+model StaffUserIdSeries {
+  id        String   @id @default(cuid())
+  staffId   String   @unique
+  start     Int
+  end       Int
+  current   Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+}
+
+model StaffWallet {
+  id        String   @id @default(cuid())
+  staffId   String   @unique
+  balance   Decimal  @default(0.0) @db.Decimal(20, 4)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+}
+
+model StaffPlatformCharges {
+  id             String   @id @default(cuid())
+  staffId        String   @unique
+  defaultCharges Decimal  @default(0.0) @db.Decimal(7, 2)
+  buyCharges     Decimal  @default(0.0) @db.Decimal(7, 2)
+  sellCharges    Decimal  @default(0.0) @db.Decimal(7, 2)
+  lotCharges     Decimal  @default(0.0) @db.Decimal(7, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  staff          Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+}
+
+// @deprecated — migrate data to AuditLog, then remove
+model StaffTradeAction {
+  id           String    @id @default(cuid())
+  staffId      String
+  accountId    String
+  instrumentId String
+  actionType   OrderType
+  volume       Decimal
+  price        Decimal?
+  createdAt    DateTime  @default(now())
+  staff        Staff     @relation(fields: [staffId], references: [id], onDelete: Cascade)
+}
+
+model StaffTradingGroup {
+  id             String        @id @default(cuid())
+  staffId        String
+  tradingGroupId String?
+  groupPattern   String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  staff          Staff         @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  tradingGroup   TradingGroup? @relation(fields: [tradingGroupId], references: [id])
+
+  @@unique([staffId, tradingGroupId, groupPattern])
+  @@index([staffId])
+}
+
+model StaffIpRange {
+  id        String   @id @default(cuid())
+  staffId   String
+  fromIp    String
+  toIp      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+}
+
+model StaffReportAccess {
+  id         String     @id @default(cuid())
+  staffId    String
+  reportType ReportType
+  canView    Boolean    @default(true)
+  canExport  Boolean    @default(false)
+  limitDays  Int        @default(0)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  staff      Staff      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, reportType])
+  @@index([staffId])
+}
+
+model StaffPermission {
+  id         String     @id @default(cuid())
+  staffId    String
+  permission Permission
+  isAllowed  Boolean    @default(true)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  staff      Staff      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, permission])
+  @@index([staffId])
+}
+
+model Role {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  isActive    Boolean      @default(true)
+  permissions Permission[] @default([])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  staffs      Staff[]
+}
+
+// ============================================================
+// D. USERS & KYC
+// ============================================================
+model User {
+  id                     String                  @id @default(cuid())
+  vendorId               String?
+  staffId                String?
+  tradingGroupId         String?
+  email                  String?                 @unique
+  phone                  String                  @unique
+  password               String?
+  avatar                 String?
+  title                  Title?                  @default(OTHER)
+  firstName              String?
+  lastName               String?
+  middleName             String?
+  gender                 Gender?                 @default(NOT_SPECIFIED)
+  dob                    DateTime?
+  language               Language?               @default(ENGLISH)
+  preferredContactMethod PreferredContactMethod? @default(EMAIL)
+  messengers             String?
+  socialNetworks         String?
+  externalId             String?                 @unique
+  panNumber              String?                 @unique
+  aadhaarNumber          String?                 @unique
+  uniqueId               Int?                    @unique
+  twoFactorPreference    OTPPreferenceType?      @default(SMS)
+  twoFactorEnabled       Boolean?                @default(false)
+  kycStatus              KYCStatus?              @default(PENDING)
+  accountType            AccountType?            @default(INDIVIDUAL)
+  isActive               Boolean?                @default(true)
+  isVerified             Boolean                 @default(false)
+  approvalStatus         ApprovalStatus?         @default(PENDING)
+  approvedBy             String?
+  approvedAt             DateTime?
+  lastContactDate        DateTime?
+  leadSource             String?
+  leadCampaign           String?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  vendor                 Vendor?                 @relation(fields: [vendorId], references: [id])
+  staff                  Staff?                  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  tradingGroup           TradingGroup?           @relation(fields: [tradingGroupId], references: [id])
+  tradingAccounts        TradingAccount[]
+  profile                UserProfile?
+  kycDocuments           KycDocument[]
+  credentials            UserCredential[]
+  bankAccounts           BankAccount[]
+  nominees               Nominee[]
+  sessions               Session[]
+  notifications          Notification[]
+  supportTickets         SupportTicket[]
+  journals               TradeJournal[]
+  servers                UserSessionAllocation[]
+  watchlists             WatchlistItem[]
+  fundTransactions       FundTransaction[]
+
+  @@index([vendorId])
+  @@index([email, phone])
+  @@index([staffId])
+  @@index([tradingGroupId])
+}
+
+model UserProfile {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  addressLine1       String?
+  addressLine2       String?
+  city               String?
+  state              String?
+  pincode            String?
+  country            String?            @default("India")
+  fatherName         String?
+  motherName         String?
+  maritalStatus      MartialStatusType?
+  occupation         OccupationType?
+  annualIncome       String?
+  tradingExperience  String?
+  riskProfile        RiskProfile        @default(MODERATE)
+  employmentStatus   EmploymentStatus?
+  employmentIndustry String?
+  educationLevel     EducationLevel?
+  sourceOfWealth     SourceOfWealth?
+  netWorth           Decimal?           @db.Decimal(20, 2)
+  annualDeposit      Decimal?           @db.Decimal(20, 2)
+  nationality        String?
+  taxId              String?
+  forexExperience    ExperienceLevel?
+  stocksExperience   ExperienceLevel?
+  futuresExperience  ExperienceLevel?
+  cfdExperience      ExperienceLevel?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model KycDocument {
+  id                   String            @id @default(cuid())
+  userId               String
+  type                 KycDocumentType
+  documentNumber       String?
+  issueDate            DateTime?
+  expirationDate       DateTime?
+  comment              String?
+  country              String?
+  state                String?
+  city                 String?
+  zipCode              String?
+  address              String?
+  photoUrl             String?
+  status               KycDocumentStatus @default(PENDING)
+  reviewedByStaffId    String?
+  reviewedAt           DateTime?
+  rejectionReason      String?
+  mimeType             String?
+  fileSizeBytes        Int?
+  verificationMetadata Json?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  user                 User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy           Staff?            @relation("KycReviewedBy", fields: [reviewedByStaffId], references: [id])
+
+  @@unique([userId, type])
+  @@index([userId])
+  @@index([reviewedByStaffId])
+}
+
+model UserCredential {
+  id          String         @id @default(cuid())
+  userId      String
+  type        CredentialType
+  otpSecret   String?
+  certificate String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@index([userId])
+}
+
+model Nominee {
+  id           String           @id @default(cuid())
+  userId       String
+  name         String
+  relationship RelationshipType
+  phone        String
+  dob          DateTime
+  email        String
+  address      String
+  panNumber    String
+  percentage   Decimal          @db.Decimal(5, 2)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model BankAccount {
+  id                String           @id @default(cuid())
+  userId            String
+  accountNumber     String?
+  ifscCode          String?
+  bankName          String?
+  micrCode          String?
+  upiId             String?
+  branchName        String?
+  accountHolderName String?
+  accountType       BankAccountType?
+  isPrimary         Boolean          @default(false)
+  isVerified        Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  refreshToken String   @unique
+  ipAddress    String?
+  userAgent    String?
+  deviceType   String?
+  isActive     Boolean  @default(true)
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, token])
+}
+
+// ============================================================
+// E. TRADING ACCOUNTS & GROUPS
+// ============================================================
+model TradingAccount {
+  id                  String                  @id @default(cuid())
+  login               Int                     @unique @default(autoincrement())
+  userId              String
+  vendorId            String
+  groupId             String
+  serverId            String?
+  externalAccountId   String?                 @unique
+  brokerLogin         String?
+  masterPasswordRef   String?
+  investorPasswordRef String?
+  readOnlyPasswordRef String?
+  syncStatus          SyncStatus              @default(PENDING)
+  lastSyncedAt        DateTime?
+  syncError           String?
+  archivedAt          DateTime?
+  disabledReason      String?
+  leverageUpdatedAt   DateTime?
+  leverageUpdatedBy   String?
+  name                String?
+  type                AccountMode             @default(LIVE)
+  currency            String                  @default("INR")
+  balance             Decimal                 @default(0.0) @db.Decimal(20, 4)
+  credit              Decimal                 @default(0.0) @db.Decimal(20, 4)
+  equity              Decimal                 @default(0.0) @db.Decimal(20, 4)
+  usedMargin          Decimal                 @default(0.0) @db.Decimal(20, 4)
+  freeMargin          Decimal                 @default(0.0) @db.Decimal(20, 4)
+  marginLevel         Decimal                 @default(0.0) @db.Decimal(10, 2)
+  metricsAt           DateTime?
+  leverage            Int                     @default(100)
+  marginCallLevel     Decimal                 @default(100.0) @db.Decimal(10, 2)
+  stopOutLevel        Decimal                 @default(50.0) @db.Decimal(10, 2)
+  positionMode        PositionMode            @default(HEDGING)
+  status              TradingAccountStatus    @default(ACTIVE)
+  isReadOnly          Boolean                 @default(false)
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  user                User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor              Vendor                  @relation(fields: [vendorId], references: [id])
+  group               TradingGroup            @relation(fields: [groupId], references: [id])
+  server              Server?                 @relation(fields: [serverId], references: [id])
+  orders              Order[]
+  deals               Deal[]
+  positions           Position[]
+  fundTransactions    FundTransaction[]
+  ledgerAccounts      LedgerAccount[]
+  marginLogs          MarginLog[]
+  dailyPnls           DailyPnL[]
+  swapLogs            SwapLog[]
+  executionEvents     ExecutionEvent[]
+  metricSnapshots     AccountMetricSnapshot[]
+  executionRoutes     ExecutionRoute[]
+  dealerInterventions DealerIntervention[]
+
+  @@index([userId])
+  @@index([vendorId])
+  @@index([groupId])
+  @@index([serverId])
+  @@index([vendorId, status])
+}
+
+model TradingGroup {
+  id                 String                      @id @default(cuid())
+  vendorId           String
+  staffId            String
+  serverId           String
+  name               String
+  defaultLeverage    Int                         @default(100)
+  defaultCurrency    String                      @default("INR")
+  marginCallLevel    Decimal                     @default(100.0) @db.Decimal(10, 2)
+  stopOutLevel       Decimal                     @default(50.0) @db.Decimal(10, 2)
+  marginProfileId    String?
+  positionMode       PositionMode                @default(HEDGING)
+  tradeMode          TradeMode                   @default(NORMAL)
+  defaultFillPolicy  OrderFillingType            @default(RETURN)
+  digits             Int                         @default(2)
+  limitHistory       Int                         @default(1)
+  maxSymbols         Int                         @default(0)
+  defaultDeposit     Decimal                     @default(0.0) @db.Decimal(20, 2)
+  annualInterestRate Decimal                     @default(0.0) @db.Decimal(10, 4)
+  isActive           Boolean                     @default(true)
+  createdAt          DateTime                    @default(now())
+  updatedAt          DateTime                    @updatedAt
+  //                 Relations
+  vendor             Vendor                      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  staff              Staff                       @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  server             Server                      @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  marginProfile      MarginProfile?              @relation(fields: [marginProfileId], references: [id])
+  companyInfo        GroupCompanyInfo?
+  commissionRules    GroupCommissionRule[]
+  reportSettings     TradingGroupReportSettings?
+  permissions        TradingGroupPermissions?
+  marginConfig       TradingGroupMarginConfig?
+  authConfig         TradingGroupAuthConfig?
+  demoConfig         TradingGroupDemoConfig?
+  newsConfig         TradingGroupNewsConfig?
+  users              User[]
+  accounts           TradingAccount[]
+  symbolConfigs      GroupSymbolConfig[]
+  staffAssignments   StaffTradingGroup[]
+
+  @@unique([vendorId, name])
+  @@index([vendorId])
+  @@index([staffId])
+}
+
+model TradingGroupPermissions {
+  id                             String       @id @default(cuid())
+  groupId                        String       @unique
+  allowMarketOrders              Boolean      @default(true)
+  allowPendingOrders             Boolean      @default(true)
+  allowCloseBy                   Boolean      @default(false)
+  allowAlgoTrading               Boolean      @default(true)
+  allowManualTrading             Boolean      @default(true)
+  allowSLTPModification          Boolean      @default(true)
+  allowWeekendTrading            Boolean      @default(false)
+  requireDealerApproval          Boolean      @default(false)
+  allowExpertAdvisors            Boolean      @default(true)
+  allowInternalTransfer          Boolean      @default(false)
+  enforceFifo                    Boolean      @default(false)
+  allowTrailingStops             Boolean      @default(true)
+  enableSwaps                    Boolean      @default(true)
+  enableDealCostCalculation      Boolean      @default(false)
+  connectionsEnabled             Boolean      @default(true)
+  showRiskWarningAfterConnection Boolean      @default(true)
+  enforceRetailRestrictions      Boolean      @default(false)
+  permissionsFlags               Int?
+  maxDeviationPoints             Int?
+  maxPendingOrders               Int?
+  maxOpenPositions               Int?
+  maxOpenLots                    Decimal?     @db.Decimal(20, 4)
+  maxExposurePerSymbol           Decimal?     @db.Decimal(20, 4)
+  maxTotalExposure               Decimal?     @db.Decimal(20, 4)
+  group                          TradingGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model TradingGroupMarginConfig {
+  id                              String                   @id @default(cuid())
+  groupId                         String                   @unique
+  marginMode                      Int                      @default(0)
+  marginFlags                     Int                      @default(0)
+  marginSOMode                    Int                      @default(0)
+  riskManagementType              RiskManagementType       @default(RETAIL_FOREX)
+  stopOutFullyHedged              Boolean                  @default(false)
+  compensateNegativeBalance       Boolean                  @default(false)
+  withdrawCreditAfterCompensation Boolean                  @default(false)
+  floatingLeverageProfileId       String?
+  includeUnrealizedProfitInMargin Boolean                  @default(true)
+  includeDailyFixedProfitInMargin Boolean                  @default(false)
+  releaseFixedProfitAtEndOfDay    Boolean                  @default(false)
+  virtualCredit                   Decimal                  @default(0.0) @db.Decimal(20, 4)
+  floatingLeverageProfile         FloatingLeverageProfile? @relation(fields: [floatingLeverageProfileId], references: [id])
+  group                           TradingGroup             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model TradingGroupAuthConfig {
+  id                              String       @id @default(cuid())
+  groupId                         String       @unique
+  authMode                        Int          @default(0)
+  authPasswordMin                 Int          @default(8)
+  authOTPMode                     Int          @default(0)
+  authentication                  String?
+  minPasswordLength               Int          @default(8)
+  otpEnabled                      Boolean      @default(false)
+  otpForced                       Boolean      @default(false)
+  certificateConfirmationRequired Boolean      @default(false)
+  forcePasswordChangeOnFirstLogin Boolean      @default(false)
+  group                           TradingGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model TradingGroupDemoConfig {
+  id              String       @id @default(cuid())
+  groupId         String       @unique
+  demoLeverage    Int          @default(0)
+  demoDeposit     Decimal      @default(0.0) @db.Decimal(20, 2)
+  demoTradesClean Int          @default(360)
+  group           TradingGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model TradingGroupNewsConfig {
+  id                   String               @id @default(cuid())
+  groupId              String               @unique
+  newsMode             NewsMode             @default(DISABLED)
+  newsLanguages        Json?
+  newsCategory         Json?
+  internalMailEnabled  Boolean              @default(false)
+  pushNotificationMode PushNotificationMode @default(NONE)
+  tradingSignalsMode   TradingSignalsMode   @default(ALL_BROKERS)
+  group                TradingGroup         @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model GroupSymbolConfig {
+  id                   String               @id @default(cuid())
+  groupId              String
+  instrumentId         String
+  tradeMode            SymbolTradeMode      @default(FULL)
+  executionMode        SymbolExecutionMode?
+  fillPolicy           OrderFillingType?
+  minVolume            Decimal              @default(0.01) @db.Decimal(20, 4)
+  maxVolume            Decimal              @default(100.0) @db.Decimal(20, 4)
+  volumeStep           Decimal              @default(0.01) @db.Decimal(20, 4)
+  maxPerTrade          Decimal              @default(100.0) @db.Decimal(20, 4)
+  maxPendingOrders     Int?
+  maxOpenPositions     Int?
+  allowMarketOrders    Boolean              @default(true)
+  allowLimitOrders     Boolean              @default(true)
+  allowStopOrders      Boolean              @default(true)
+  allowStopLimitOrders Boolean              @default(true)
+  allowSL              Boolean              @default(true)
+  allowTP              Boolean              @default(true)
+  allowGTC             Boolean              @default(true)
+  allowGTD             Boolean              @default(true)
+  allowIOC             Boolean              @default(true)
+  allowFOK             Boolean              @default(true)
+  allowReturnFill      Boolean              @default(true)
+  stopsLevelPoints     Int                  @default(0)
+  freezeLevelPoints    Int                  @default(0)
+  spreadMarkup         Decimal              @default(0.0) @db.Decimal(12, 4)
+  commissionBuy        Decimal              @default(0.0) @db.Decimal(7, 2)
+  commissionSell       Decimal              @default(0.0) @db.Decimal(7, 2)
+  lotCharges           Decimal              @default(0.0) @db.Decimal(7, 2)
+  swapLong             Decimal              @default(0.0) @db.Decimal(12, 4)
+  swapShort            Decimal              @default(0.0) @db.Decimal(12, 4)
+  marginInitial        Decimal?             @db.Decimal(10, 4)
+  marginMaintenance    Decimal?             @db.Decimal(10, 4)
+  latencyMs            Int                  @default(0)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  spreadDifference     Decimal?             @db.Decimal(12, 4)
+  priceLimit           Decimal?             @db.Decimal(20, 4)
+  priceLimitMin        Decimal?             @db.Decimal(20, 4)
+  priceLimitMax        Decimal?             @db.Decimal(20, 4)
+  spreadBalance        Decimal?             @db.Decimal(12, 4)
+  spreadDiffBalance    Decimal?             @db.Decimal(12, 4)
+  filterSoft           Int?
+  filterHard           Int?
+  filterSpreadMax      Int?
+  filterGap            Int?
+  group                TradingGroup         @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  instrument           Instrument           @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  symbolMarginTiers    SymbolMarginTier[]
+
+  @@unique([groupId, instrumentId])
+  @@index([groupId])
+}
+
+model GroupCompanyInfo {
+  id              String       @id @default(cuid())
+  groupId         String       @unique
+  companyName     String?
+  companySite     String?
+  companyEmail    String?
+  depositUrl      String?
+  withdrawalUrl   String?
+  supportSite     String?
+  supportEmail    String?
+  templatesFolder String?
+  group           TradingGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model FloatingLeverageProfile {
+  id            String                     @id @default(cuid())
+  name          String
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
+  tiers         FloatingLeverageTier[]
+  marginConfigs TradingGroupMarginConfig[]
+}
+
+model FloatingLeverageTier {
+  id         String                  @id @default(cuid())
+  profileId  String
+  fromVolume Decimal                 @db.Decimal(20, 4)
+  toVolume   Decimal?                @db.Decimal(20, 4)
+  leverage   Int
+  profile    FloatingLeverageProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, fromVolume])
+  @@index([profileId])
+}
+
+model GroupCommissionRule {
+  id              String                    @id @default(cuid())
+  groupId         String
+  symbolPattern   String                    @default("*")
+  name            String?
+  description     String?
+  rangeType       CommissionRangeType       @default(VOLUME)
+  chargeFrequency CommissionChargeFrequency @default(INSTANT)
+  dealEntry       DealEntry? // NULL = applies to all entries
+  dealAction      DealAction? // NULL = applies to all actions
+  dealProfit      DealProfit? // NULL = applies to all profit states
+  dealReason      DealReason? // NULL = applies to all reasons
+  commissionType  CommissionType            @default(STANDARD)
+  isActive        Boolean                   @default(true)
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  group           TradingGroup              @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  tiers           GroupCommissionTier[]
+
+  @@index([groupId])
+  @@index([symbolPattern])
+}
+
+model GroupCommissionTier {
+  id         String              @id @default(cuid())
+  ruleId     String
+  fromVolume Decimal             @db.Decimal(20, 4)
+  toVolume   Decimal?            @db.Decimal(20, 4)
+  commission Decimal             @db.Decimal(20, 4)
+  minimal    Decimal             @default(0.0) @db.Decimal(20, 4)
+  maximal    Decimal?            @db.Decimal(20, 4)
+  mode       CommissionMode      @default(PER_TRADE)
+  currency   String              @default("USD")
+  rule       GroupCommissionRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId])
+}
+
+model TradingGroupReportSettings {
+  id                   String               @id @default(cuid())
+  tradingGroupId       String               @unique
+  reportGenerationMode ReportGenerationMode @default(DISABLED)
+  reportsFlags         Int                  @default(0)
+  mailServer           String?
+  supportEmail         String?
+  timezone             String?
+  reportFormat         String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  tradingGroup         TradingGroup         @relation(fields: [tradingGroupId], references: [id], onDelete: Cascade)
+
+  @@index([tradingGroupId])
+}
+
+model SymbolMarginTier {
+  id                  String            @id @default(cuid())
+  groupSymbolConfigId String
+  fromVolume          Decimal           @db.Decimal(20, 4)
+  toVolume            Decimal?          @db.Decimal(20, 4)
+  marginPercentage    Decimal           @db.Decimal(10, 4)
+  groupSymbolConfig   GroupSymbolConfig @relation(fields: [groupSymbolConfigId], references: [id], onDelete: Cascade)
+
+  @@unique([groupSymbolConfigId, fromVolume])
+  @@index([groupSymbolConfigId])
+}
+
+// ============================================================
+// F. INSTRUMENTS & MARKET DATA
+// ============================================================
+model Instrument {
+  id                 String                    @id @default(cuid())
+  symbol             String                    @unique
+  displayName        String
+  description        String?
+  assetClass         AssetClass
+  instrumentType     InstrumentType
+  contractSize       Decimal                   @default(1) @db.Decimal(20, 4)
+  pointSize          Decimal                   @default(0.0001) @db.Decimal(10, 6)
+  tickSize           Decimal                   @default(0.01) @db.Decimal(10, 6)
+  tickValue          Decimal                   @default(1.0) @db.Decimal(20, 4)
+  lotSize            Decimal                   @default(1.0) @db.Decimal(10, 4)
+  digits             Int                       @default(2)
+  tradeExecutionMode SymbolExecutionMode       @default(MARKET)
+  defaultFillPolicy  OrderFillingType          @default(RETURN)
+  profitCalcMode     TradeCalcMode             @default(FOREX)
+  marginCalcMode     TradeCalcMode             @default(FOREX)
+  stopsLevelPoints   Int                       @default(0)
+  freezeLevelPoints  Int                       @default(0)
+  baseCurrency       String?
+  quoteCurrency      String?
+  profitCurrency     String                    @default("INR")
+  marginCurrency     String                    @default("INR")
+  swapType           String?
+  tripleSwapDay      Int?
+  underlyingSymbol   String?
+  expiry             DateTime?
+  strike             Decimal?                  @db.Decimal(10, 4)
+  optionType         OptionType?
+  spreadRaw          Decimal                   @default(0.0) @db.Decimal(12, 4)
+  bid                Decimal?                  @db.Decimal(20, 4)
+  ask                Decimal?                  @db.Decimal(20, 4)
+  lastTickAt         DateTime?
+  isActive           Boolean                   @default(true)
+  lastPrice          Decimal                   @default(0.0) @db.Decimal(20, 4)
+  lastUpdated        DateTime                  @default(now())
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  // Additional fields from MT5 symbol config
+  multiplier         Decimal?                  @default(1.0) @db.Decimal(20, 4)
+  swapMode           Int?                      @default(0)
+  swapYearDay        Int?                      @default(360)
+  quotesTimeout      Int?                      @default(20)
+  expiryDescription  String?
+  commissions        InstrumentCommission?
+  groupConfigs       GroupSymbolConfig[]
+  vendorMappings     VendorInstrumentMapping[]
+  orders             Order[]
+  deals              Deal[]
+  positions          Position[]
+
+  quoteTicks         QuoteTick[]
+  marketDepth        MarketDepth[]
+  corporateActions   CorporateAction[]
+  tradingSessions    TradingSession[]
+  swapSchedules      SwapSchedule[]
+  watchlistItems     WatchlistItem[]
+
+  @@index([symbol])
+  @@index([assetClass])
+  @@index([assetClass, instrumentType])
+}
+
+model InstrumentCommission {
+  id             String     @id @default(cuid())
+  instrumentId   String     @unique
+  defaultCharges Decimal    @default(5.0) @db.Decimal(7, 2)
+  buyCharges     Decimal    @default(2.0) @db.Decimal(7, 2)
+  sellCharges    Decimal    @default(3.0) @db.Decimal(7, 2)
+  lotCharges     Decimal    @default(0.0) @db.Decimal(7, 2)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  instrument     Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+}
+
+model TradingSession {
+  id           String     @id @default(cuid())
+  instrumentId String
+  dayOfWeek    Int
+  openTime     String
+  closeTime    String
+  isActive     Boolean    @default(true)
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@unique([instrumentId, dayOfWeek])
+}
+
+model SwapSchedule {
+  id           String     @id @default(cuid())
+  instrumentId String
+  dayOfWeek    Int
+  swapLong     Decimal    @db.Decimal(12, 4)
+  swapShort    Decimal    @db.Decimal(12, 4)
+  multiplier   Int        @default(1)
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@unique([instrumentId, dayOfWeek])
+}
+
+model TradingCalendar {
+  id            String     @id @default(cuid())
+  assetClass    AssetClass
+  tradingDate   DateTime
+  isHoliday     Boolean    @default(false)
+  holidayReason String?
+  normalOpen    DateTime?
+  normalClose   DateTime?
+
+  @@unique([assetClass, tradingDate])
+}
+
+model MarketDepth {
+  id           String     @id @default(cuid())
+  instrumentId String
+  side         OrderSide
+  price        Decimal    @db.Decimal(20, 4)
+  quantity     Decimal    @db.Decimal(20, 4)
+  orders       Int
+  timestamp    DateTime   @default(now())
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@index([instrumentId, side, timestamp])
+  @@index([instrumentId, price])
+}
+
+model PriceHistory {
+  symbol   String
+  open     Decimal?  @db.Decimal(20, 4)
+  high     Decimal?  @db.Decimal(20, 4)
+  low      Decimal?  @db.Decimal(20, 4)
+  close    Decimal?  @db.Decimal(20, 4)
+  volume   Int?
+  ohlcDate DateTime
+  interval String
+
+  @@id([symbol, ohlcDate, interval])
+  @@index([symbol, ohlcDate])
+}
+
+model QuoteTick {
+  id                  String             @id @default(cuid())
+  instrumentId        String
+  liquidityProviderId String?
+  bid                 Decimal            @db.Decimal(20, 4)
+  ask                 Decimal            @db.Decimal(20, 4)
+  last                Decimal?           @db.Decimal(20, 4)
+  bidSize             Decimal?           @db.Decimal(20, 4)
+  askSize             Decimal?           @db.Decimal(20, 4)
+  status              QuoteStatus        @default(VALID)
+  sourceTimestamp     DateTime?
+  receivedAt          DateTime
+  createdAt           DateTime           @default(now())
+  instrument          Instrument         @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  liquidityProvider   LiquidityProvider? @relation(fields: [liquidityProviderId], references: [id])
+  executionRoutes     ExecutionRoute[]
+
+  @@index([instrumentId, receivedAt])
+  @@index([liquidityProviderId, receivedAt])
+}
+
+model CorporateAction {
+  id               String              @id @default(cuid())
+  instrumentId     String
+  actionType       CorporateActionType
+  exDate           DateTime
+  recordDate       DateTime?
+  announcementDate DateTime
+  description      String
+  oldSymbol        String?
+  newSymbol        String?
+  ratio            String?
+  dividendAmount   Decimal?            @db.Decimal(20, 4)
+  isProcessed      Boolean             @default(false)
+  processedAt      DateTime?
+  createdAt        DateTime            @default(now())
+  instrument       Instrument          @relation(fields: [instrumentId], references: [id])
+
+  @@index([instrumentId, exDate])
+}
+
+model Currency {
+  id       String  @id @default(cuid())
+  name     String
+  value    Decimal @db.Decimal(20, 8)
+  code     String  @unique
+  symbol   String  @unique
+  isActive Boolean @default(true)
+}
+
+// ============================================================
+// G. ORDERS, DEALS & POSITIONS
+// ============================================================
+model Order {
+  id                  Int                  @id @default(autoincrement())
+  orderId             Int                  @unique @default(autoincrement())
+  accountId           String
+  instrumentId        String
+  vendorConfigId      String?
+  externalOrderId     String?
+  externalTimestamp   DateTime?
+  orderType           OrderType
+  validity            OrderValidity        @default(DAY)
+  fillPolicy          OrderFillingType     @default(RETURN)
+  executionMode       SymbolExecutionMode?
+  magic               Int?
+  source              OrderSource          @default(WEB)
+  comment             String?
+  dealerComment       String?
+  expiresAt           DateTime?
+  quantity            Decimal              @db.Decimal(20, 4)
+  price               Decimal              @default(0.0) @db.Decimal(20, 4)
+  triggerPrice        Decimal              @default(0.0) @db.Decimal(20, 4)
+  stopLimitPrice      Decimal?             @db.Decimal(20, 4)
+  sl                  Decimal?             @db.Decimal(20, 4)
+  tp                  Decimal?             @db.Decimal(20, 4)
+  filledQuantity      Decimal              @default(0.0) @db.Decimal(20, 4)
+  pendingQuantity     Decimal              @db.Decimal(20, 4)
+  cancelledQuantity   Decimal              @default(0.0) @db.Decimal(20, 4)
+  averagePrice        Decimal              @default(0.0) @db.Decimal(20, 4)
+  deviationPoints     Int?
+  requestIp           String?
+  clientTerminal      String?
+  rejectionCode       String?
+  triggerCondition    String?
+  referencePositionId Int?
+  closeByPositionId   Int?
+  status              OrderStatus          @default(STARTED)
+  statusMessage       String?
+  reason              OrderReason          @default(CLIENT)
+  placedAt            DateTime?
+  acceptedAt          DateTime?
+  filledAt            DateTime?
+  cancelledAt         DateTime?
+  rejectedAt          DateTime?
+  expiredAt           DateTime?
+  stateChangedAt      DateTime?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  account             TradingAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  instrument          Instrument           @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  vendorConfig        VendorConfig?        @relation(fields: [vendorConfigId], references: [id])
+  deals               Deal[]
+  executionEvents     ExecutionEvent[]
+  executionRoutes     ExecutionRoute[]
+  gatewayLogs         GatewayMessageLog[]
+  dealerInterventions DealerIntervention[]
+
+  @@index([accountId, status])
+  @@index([orderId])
+  @@index([instrumentId])
+  @@index([vendorConfigId])
+  @@index([accountId, createdAt])
+  @@index([status, expiresAt])
+  @@index([referencePositionId])
+  @@index([closeByPositionId])
+}
+
+model Deal {
+  id                 Int                  @id @default(autoincrement())
+  dealId             Int                  @unique @default(autoincrement())
+  accountId          String
+  orderId            Int
+  instrumentId       String
+  positionId         Int?
+  vendorConfigId     String?
+  entry              DealEntry
+  dealType           DealType
+  volume             Decimal              @db.Decimal(20, 4)
+  price              Decimal              @db.Decimal(20, 4)
+  dealSl             Decimal?             @db.Decimal(20, 4)
+  dealTp             Decimal?             @db.Decimal(20, 4)
+  commission         Decimal              @default(0.0) @db.Decimal(20, 4)
+  swap               Decimal              @default(0.0) @db.Decimal(20, 4)
+  profit             Decimal              @default(0.0) @db.Decimal(20, 4)
+  reason             DealReason           @default(CLIENT)
+  executionMode      SymbolExecutionMode?
+  source             OrderSource          @default(WEB)
+  comment            String?
+  executionVenue     String?
+  gatewayExecutionId String?
+  externalDealId     String?
+  settlementStatus   SettlementStatus     @default(PENDING)
+  settledAt          DateTime?
+  externalTimestamp  DateTime?
+  createdAt          DateTime             @default(now())
+  account            TradingAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  order              Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  instrument         Instrument           @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  position           Position?            @relation(fields: [positionId], references: [id])
+  vendorConfig       VendorConfig?        @relation(fields: [vendorConfigId], references: [id])
+  executionEvents    ExecutionEvent[]
+  executionRoutes    ExecutionRoute[]
+  gatewayLogs        GatewayMessageLog[]
+
+  @@index([accountId, createdAt])
+  @@index([orderId])
+  @@index([positionId])
+  @@index([dealId])
+}
+
+model Position {
+  id                 Int                  @id @default(autoincrement())
+  accountId          String
+  instrumentId       String
+  positionTicket     Int?                 @unique
+  externalPositionId String?
+  positionType       PositionType
+  volume             Decimal              @default(0.0) @db.Decimal(20, 4)
+  openPrice          Decimal              @default(0.0) @db.Decimal(20, 4)
+  sl                 Decimal?             @db.Decimal(20, 4)
+  tp                 Decimal?             @db.Decimal(20, 4)
+  swap               Decimal              @default(0.0) @db.Decimal(20, 4)
+  commission         Decimal              @default(0.0) @db.Decimal(20, 4)
+  realizedPnl        Decimal              @default(0.0) @db.Decimal(20, 4)
+  floatingPnl        Decimal              @default(0.0) @db.Decimal(20, 4)
+  magic              Int?
+  comment            String?
+  source             OrderSource          @default(WEB)
+  openedByOrderId    Int?
+  closedByOrderId    Int?
+  lastMarkedPrice    Decimal?             @db.Decimal(20, 4)
+  closePrice         Decimal?             @db.Decimal(20, 4)
+  closeReason        PositionCloseReason?
+  closedAt           DateTime?
+  closedPnl          Decimal?             @db.Decimal(20, 4)
+  marginUsed         Decimal              @default(0.0) @db.Decimal(20, 4)
+  settlementStatus   SettlementStatus     @default(PENDING)
+  settledAt          DateTime?
+  openedAt           DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  account            TradingAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  instrument         Instrument           @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  deals              Deal[]
+  executionEvents    ExecutionEvent[]
+
+  @@index([accountId, instrumentId])
+  @@index([accountId])
+  @@index([positionTicket])
+}
+
+// ============================================================
+// H. FINANCIAL & LEDGER
+// ============================================================
+model FundTransaction {
+  id                  String              @id @default(cuid())
+  userId              String
+  accountId           String?
+  vendorId            String?
+  transactionType     FundTransactionType
+  operationType       FundOperationType?
+  amount              Decimal             @db.Decimal(20, 2)
+  status              TransactionStatus   @default(PENDING)
+  paymentMode         PaymentMode?
+  source              TransactionSource   @default(BACKOFFICE)
+  utrNumber           String?             @unique
+  bankAccountId       String?
+  remarks             String?
+  processedAt         DateTime?
+  effectiveAt         DateTime?
+  staffId             String?
+  processedByStaffId  String?
+  externalReference   String?
+  ledgerTransactionId String?
+  parentTransactionId String?
+  reversalOfId        String?
+  failureCode         String?
+  failureMessage      String?
+  referenceOrderId    Int?
+  referenceDealId     Int?
+  referencePositionId Int?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account             TradingAccount?     @relation(fields: [accountId], references: [id])
+  vendor              Vendor?             @relation(fields: [vendorId], references: [id])
+  staff               Staff?              @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([userId, transactionType, status])
+  @@index([vendorId])
+  @@index([accountId])
+}
+
+model LedgerAccount {
+  id             String            @id @default(cuid())
+  accountId      String?
+  vendorId       String?
+  type           LedgerAccountType
+  createdAt      DateTime          @default(now())
+  tradingAccount TradingAccount?   @relation(fields: [accountId], references: [id])
+  vendor         Vendor?           @relation(fields: [vendorId], references: [id])
+  entries        LedgerEntry[]
+
+  @@unique([accountId, type])
+  @@index([vendorId])
+}
+
+model LedgerEntry {
+  id                  String              @id @default(cuid())
+  transactionId       String
+  accountId           String
+  debit               Decimal             @default(0.0) @db.Decimal(20, 4)
+  credit              Decimal             @default(0.0) @db.Decimal(20, 4)
+  balanceAfter        Decimal             @db.Decimal(20, 4)
+  referenceType       LedgerReferenceType
+  referenceId         String?
+  createdAt           DateTime            @default(now())
+  ledgerTransactionId String?
+  account             LedgerAccount       @relation(fields: [accountId], references: [id])
+  ledgerTransaction   LedgerTransaction?  @relation(fields: [ledgerTransactionId], references: [id])
+
+  @@index([transactionId])
+  @@index([accountId, createdAt])
+}
+
+model LedgerTransaction {
+  id             String        @id @default(cuid())
+  idempotencyKey String        @unique
+  description    String?
+  createdAt      DateTime      @default(now())
+  entries        LedgerEntry[]
+}
+
+model ExecutionRoute {
+  id                  String               @id @default(cuid())
+  accountId           String?
+  orderId             Int?
+  dealId              Int?
+  vendorConfigId      String
+  liquidityProviderId String?
+  quoteTickId         String?
+  routeMode           RoutingMode
+  status              ExecutionRouteStatus @default(PENDING)
+  requestedVolume     Decimal              @db.Decimal(20, 4)
+  requestedPrice      Decimal?             @db.Decimal(20, 4)
+  executedVolume      Decimal?             @db.Decimal(20, 4)
+  executedPrice       Decimal?             @db.Decimal(20, 4)
+  bridgeCorrelationId String?
+  latencyMs           Int?
+  reason              String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  account             TradingAccount?      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  order               Order?               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deal                Deal?                @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  vendorConfig        VendorConfig         @relation(fields: [vendorConfigId], references: [id])
+  liquidityProvider   LiquidityProvider?   @relation(fields: [liquidityProviderId], references: [id])
+  quoteTick           QuoteTick?           @relation(fields: [quoteTickId], references: [id])
+
+  @@index([accountId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([dealId, createdAt])
+  @@index([vendorConfigId, createdAt])
+  @@index([liquidityProviderId, createdAt])
+  @@index([quoteTickId])
+  @@index([status, createdAt])
+}
+
+model ExecutionEvent {
+  id              String                  @id @default(cuid())
+  accountId       String?
+  orderId         Int?
+  dealId          Int?
+  positionId      Int?
+  vendorConfigId  String?
+  eventType       ExecutionEventType
+  payload         Json?
+  occurredAt      DateTime
+  createdAt       DateTime                @default(now())
+  account         TradingAccount?         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  order           Order?                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deal            Deal?                   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  position        Position?               @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  vendorConfig    VendorConfig?           @relation(fields: [vendorConfigId], references: [id])
+  metricSnapshots AccountMetricSnapshot[]
+
+  @@index([accountId, occurredAt])
+  @@index([orderId, occurredAt])
+  @@index([dealId, occurredAt])
+  @@index([positionId, occurredAt])
+  @@index([vendorConfigId, occurredAt])
+  @@index([eventType, occurredAt])
+}
+
+model MarginLog {
+  id               String         @id @default(cuid())
+  accountId        String
+  event            MarginEvent
+  trigger          String?
+  balanceBefore    Decimal        @db.Decimal(20, 4)
+  equityBefore     Decimal        @db.Decimal(20, 4)
+  marginBefore     Decimal        @db.Decimal(20, 4)
+  freeMarginBefore Decimal        @db.Decimal(20, 4)
+  balanceAfter     Decimal        @db.Decimal(20, 4)
+  equityAfter      Decimal        @db.Decimal(20, 4)
+  marginAfter      Decimal        @db.Decimal(20, 4)
+  freeMarginAfter  Decimal        @db.Decimal(20, 4)
+  createdAt        DateTime       @default(now())
+  account          TradingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+}
+
+model AccountMetricSnapshot {
+  id            String          @id @default(cuid())
+  accountId     String
+  sourceEventId String?
+  source        SnapshotSource  @default(SYSTEM)
+  balance       Decimal         @db.Decimal(20, 4)
+  credit        Decimal         @db.Decimal(20, 4)
+  equity        Decimal         @db.Decimal(20, 4)
+  usedMargin    Decimal         @db.Decimal(20, 4)
+  freeMargin    Decimal         @db.Decimal(20, 4)
+  marginLevel   Decimal         @db.Decimal(10, 2)
+  capturedAt    DateTime
+  createdAt     DateTime        @default(now())
+  account       TradingAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sourceEvent   ExecutionEvent? @relation(fields: [sourceEventId], references: [id])
+
+  @@unique([accountId, capturedAt])
+  @@index([accountId, capturedAt])
+  @@index([sourceEventId])
+}
+
+model SwapLog {
+  id            String         @id @default(cuid())
+  accountId     String
+  positionId    Int
+  side          OrderSide
+  volume        Decimal        @db.Decimal(20, 4)
+  swapRate      Decimal        @db.Decimal(12, 4)
+  swapAmount    Decimal        @db.Decimal(20, 4)
+  dayMultiplier Int            @default(1)
+  chargedAt     DateTime       @default(now())
+  account       TradingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, chargedAt])
+}
+
+model DailyPnL {
+  id            String         @id @default(cuid())
+  accountId     String
+  date          DateTime       @default(now())
+  realizedPnl   Decimal        @default(0.0) @db.Decimal(20, 4)
+  unrealizedPnl Decimal        @default(0.0) @db.Decimal(20, 4)
+  totalPnl      Decimal        @default(0.0) @db.Decimal(20, 4)
+  charges       Decimal        @default(0.0) @db.Decimal(20, 4)
+  balance       Decimal        @default(0.0) @db.Decimal(20, 4)
+  equity        Decimal        @default(0.0) @db.Decimal(20, 4)
+  createdAt     DateTime       @default(now())
+  account       TradingAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, date])
+  @@index([accountId, date])
+}
+
+// ============================================================
+// I. POLICY ENGINE — MARGIN PROFILES
+// ============================================================
+model MarginProfile {
+  id          String              @id @default(cuid())
+  vendorId    String
+  name        String
+  description String?
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  vendor      Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  rules       MarginProfileRule[]
+  groups      TradingGroup[]
+
+  @@unique([vendorId, name])
+  @@index([vendorId])
+}
+
+model MarginProfileRule {
+  id                String        @id @default(cuid())
+  marginProfileId   String
+  assetClass        AssetClass?
+  instrumentId      String?
+  dayOfWeek         Int?
+  startTime         String?
+  endTime           String?
+  marginInitial     Decimal       @db.Decimal(10, 4)
+  marginMaintenance Decimal       @db.Decimal(10, 4)
+  marginHedged      Decimal       @default(50.0) @db.Decimal(10, 4)
+  priority          Int           @default(100)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  profile           MarginProfile @relation(fields: [marginProfileId], references: [id], onDelete: Cascade)
+
+  @@index([marginProfileId, priority])
+}
+
+model DealerIntervention {
+  id                 String                   @id @default(cuid())
+  orderId            Int
+  accountId          String?
+  requestedByStaffId String?
+  assignedDealerId   String?
+  status             DealerInterventionStatus @default(PENDING)
+  reason             String
+  holdUntil          DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  order              Order                    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  account            TradingAccount?          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  requestedBy        Staff?                   @relation("DealerRequestedBy", fields: [requestedByStaffId], references: [id])
+  assignedDealer     Staff?                   @relation("DealerAssignedTo", fields: [assignedDealerId], references: [id])
+  actions            DealerAction[]
+
+  @@index([orderId, status])
+  @@index([accountId, status])
+  @@index([assignedDealerId, status])
+}
+
+model DealerAction {
+  id             String             @id @default(cuid())
+  interventionId String
+  dealerId       String
+  actionType     DealerActionType
+  note           String?
+  requoteBid     Decimal?           @db.Decimal(20, 4)
+  requoteAsk     Decimal?           @db.Decimal(20, 4)
+  createdAt      DateTime           @default(now())
+  intervention   DealerIntervention @relation(fields: [interventionId], references: [id], onDelete: Cascade)
+  dealer         Staff              @relation("DealerActions", fields: [dealerId], references: [id], onDelete: Cascade)
+
+  @@index([interventionId, createdAt])
+  @@index([dealerId, createdAt])
+}
+
+// ============================================================
+// J. USER FEATURES
+// ============================================================
+model WatchlistItem {
+  id           String     @id @default(cuid())
+  groupId      String
+  userId       String
+  instrumentId String
+  sortOrder    Int        @default(1)
+  addedAt      DateTime   @default(now())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId, instrumentId])
+  @@index([userId, groupId, sortOrder])
+  @@index([groupId, sortOrder])
+}
+
+model Notification {
+  id               String           @id @default(cuid())
+  userId           String
+  notificationType NotificationType
+  title            String
+  message          String
+  isRead           Boolean          @default(false)
+  priority         Priority         @default(NORMAL)
+  createdAt        DateTime         @default(now())
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+// @deprecated — migrate data to ReportTemplate system, then remove
+model ReportSnapshot {
+  id          String     @id @default(cuid())
+  reportType  ReportType
+  accountId   String?
+  data        Json
+  generatedAt DateTime   @default(now())
+}
+
+model TradeJournal {
+  id             String   @id @default(cuid())
+  userId         String
+  tradeId        String?
+  orderId        String?
+  date           DateTime
+  notes          String
+  tags           String[]
+  strategy       String?
+  emotionalState String?
+  learnings      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+}
+
+model SupportTicket {
+  id          String       @id @default(cuid())
+  userId      String
+  staffId     String?
+  subject     String
+  description String
+  attachments String[]     @default([])
+  status      TicketStatus @default(OPEN)
+  priority    Priority     @default(NORMAL)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  staff       Staff?       @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([staffId, status])
+}
+
+// ============================================================
+// K. AUDIT & COMPLIANCE
+// ============================================================
+model AuditLog {
+  id        String   @id @default(cuid())
+  vendorId  String?
+  actorType String
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  metadata  Json?
+  createdAt DateTime @default(now())
+  vendor    Vendor?  @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId, createdAt])
+  @@index([actorType, actorId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+model GatewayMessageLog {
+  id                  String                  @id @default(cuid())
+  vendorConfigId      String?
+  liquidityProviderId String?
+  orderId             Int?
+  dealId              Int?
+  direction           GatewayMessageDirection
+  messageType         GatewayMessageType
+  status              GatewayMessageStatus    @default(SENT)
+  correlationId       String?
+  payload             Json
+  rawPayload          String?
+  latencyMs           Int?
+  sentAt              DateTime?
+  receivedAt          DateTime?
+  createdAt           DateTime                @default(now())
+  vendorConfig        VendorConfig?           @relation(fields: [vendorConfigId], references: [id])
+  liquidityProvider   LiquidityProvider?      @relation(fields: [liquidityProviderId], references: [id])
+  order               Order?                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deal                Deal?                   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([vendorConfigId, createdAt])
+  @@index([liquidityProviderId, createdAt])
+  @@index([orderId, createdAt])
+  @@index([dealId, createdAt])
+  @@index([correlationId])
+  @@index([messageType, createdAt])
+}
+
+// ============================================================
+// L. ENUMS
+// ============================================================
+enum VendorStatus {
+  ACTIVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum AssetClass {
+  FOREX
+  EQUITY
+  COMMODITY
+  INDICES
+  CRYPTO
+  METALS
+  ENERGY
+  CFD
+}
+
+enum InstrumentType {
+  EQ
+  FUTIDX
+  FUTSTK
+  OPTIDX
+  OPTSTK
+  FUTCOM
+  OPTCOM
+  FUTCUR
+  OPTCUR
+  CFD
+  SPOT
+  FUTURE
+  OPTION
+}
+
+enum OptionType {
+  CALL
+  PUT
+}
+
+enum AccountMode {
+  LIVE
+  DEMO
+  CONTEST
+}
+
+enum TradingAccountStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+  ARCHIVED
+}
+
+enum PositionMode {
+  NETTING
+  HEDGING
+}
+
+enum SymbolTradeMode {
+  FULL
+  LONG_ONLY
+  SHORT_ONLY
+  CLOSE_ONLY
+  DISABLED
+}
+
+enum DealEntry {
+  IN
+  OUT
+  IN_OUT
+}
+
+enum OrderReason {
+  CLIENT
+  MOBILE
+  WEB
+  EXPERT
+  DEALER
+  SL
+  TP
+  SO
+}
+
+enum DealReason {
+  CLIENT
+  MOBILE
+  WEB
+  EXPERT
+  SL
+  TP
+  SO
+  MARGIN_CALL
+  EXPIRY
+  ADMIN
+}
+
+enum RoutingMode {
+  A_BOOK
+  B_BOOK
+  HYBRID
+}
+
+enum LiquidityProviderStatus {
+  ACTIVE
+  INACTIVE
+  DEGRADED
+}
+
+enum ExecutionRouteStatus {
+  PENDING
+  SENT
+  ACKNOWLEDGED
+  FILLED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum MarginEvent {
+  ORDER_PLACED
+  ORDER_FILLED
+  ORDER_CANCELLED
+  POSITION_CLOSED
+  SWAP_CHARGED
+  MARGIN_CALL
+  STOP_OUT
+  DEPOSIT
+  WITHDRAWAL
+  CREDIT_IN
+  CREDIT_OUT
+}
+
+enum OrderSide {
+  BUY
+  SELL
+}
+
+enum OrderType {
+  BUY
+  SELL
+  BUY_LIMIT
+  SELL_LIMIT
+  BUY_STOP
+  SELL_STOP
+  BUY_STOP_LIMIT
+  SELL_STOP_LIMIT
+  CLOSE_BY
+}
+
+enum OrderValidity {
+  GTC
+  DAY
+  SPECIFIED
+  SPECIFIED_DAY
+}
+
+enum OrderFillingType {
+  FOK
+  IOC
+  RETURN
+}
+
+enum SymbolExecutionMode {
+  REQUEST
+  INSTANT
+  MARKET
+  EXCHANGE
+}
+
+enum TradeCalcMode {
+  FOREX
+  CFD
+  FUTURES
+  CFD_INDEX
+  CFD_LEVERAGE
+  EXCH_STOCKS
+  EXCH_FUTURES
+  EXCH_OPTIONS
+}
+
+enum OrderStatus {
+  STARTED
+  PLACED
+  REQUEST_ADD
+  REQUEST_MODIFY
+  REQUEST_CANCEL
+  PARTIAL
+  FILLED
+  CANCELLED
+  EXPIRED
+  REJECTED
+}
+
+enum DealType {
+  BUY
+  SELL
+}
+
+enum PositionType {
+  BUY
+  SELL
+}
+
+enum TradeMode {
+  NORMAL
+  LONG_ONLY
+  SHORT_ONLY
+}
+
+enum StaffType {
+  SYSTEM
+  ADMIN
+  MANAGER
+  DEALER
+  SUPERVISOR
+  RISK_MANAGER
+  ACCOUNTANT
+  SUPPORT
+  OTHER
+}
+
+enum ReportType {
+  CLIENTS
+  ACCOUNTS
+  TRADES
+  PAYMENTS
+  COMMISSIONS
+  AUDIT_LOG
+  SYSTEM_HEALTH
+  CUSTOM
+}
+
+enum LogType {
+  ALL
+  SYSTEM
+  SECURITY
+  TRADING
+  PAYMENTS
+  CLIENTS
+}
+
+enum FundTransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  CREDIT_IN
+  CREDIT_OUT
+  BONUS_IN
+  BONUS_OUT
+  BALANCE_CORRECTION
+  COMMISSION
+  SWAP
+  ROLLOVER
+  CHARGE
+  REBATE
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentMode {
+  UPI
+  NET_BANKING
+  NEFT
+  RTGS
+  IMPS
+  CRYPTO
+  WIRE
+}
+
+enum LedgerAccountType {
+  USER_CASH
+  USER_CREDIT
+  BROKER_REVENUE
+  BROKER_COMMISSION
+  EXCHANGE_PAYABLE
+  TAX_PAYABLE
+  MARGIN_BLOCKED
+  COLLATERAL
+  BONUS_LIABILITY
+  SWAP_CLEARING
+  BALANCE_ADJUSTMENT
+}
+
+enum LedgerReferenceType {
+  DEAL
+  ORDER
+  FUND_TRANSACTION
+  CHARGES
+  MARGIN
+  SWAP
+  SYSTEM
+}
+
+enum NotificationType {
+  ORDER_UPDATE
+  TRADE_EXECUTED
+  FUND_UPDATE
+  MARGIN_CALL
+  GTT_TRIGGERED
+  CORPORATE_ACTION
+  SYSTEM_ALERT
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum CorporateActionType {
+  DIVIDEND
+  BONUS
+  SPLIT
+  MERGER
+  RIGHTS
+  BUYBACK
+  DELISTING
+}
+
+enum KYCStatus {
+  PENDING
+  SUBMITTED
+  VERIFIED
+  REJECTED
+  APPROVED
+  DECLINED
+  UNDEFINED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
+enum AccountType {
+  INDIVIDUAL
+  CORPORATE
+  PARTNERSHIP
+  HUF
+  FUND
+}
+
+enum Title {
+  MR
+  MS
+  MRS
+  DR
+  OTHER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  NOT_SPECIFIED
+}
+
+enum Language {
+  ENGLISH
+  SPANISH
+  FRENCH
+  GERMAN
+  CHINESE
+  ARABIC
+  HINDI
+  OTHER
+}
+
+enum PreferredContactMethod {
+  EMAIL
+  PHONE
+  SMS
+  MESSENGER
+}
+
+enum RiskProfile {
+  LOW
+  MODERATE
+  HIGH
+}
+
+enum BankAccountType {
+  SAVINGS
+  CURRENT
+}
+
+enum RelationshipType {
+  FATHER
+  MOTHER
+  SPOUSE
+  SIBLING
+  CHILD
+  OTHER
+}
+
+enum MartialStatusType {
+  SINGLE
+  MARRIED
+}
+
+enum OccupationType {
+  BUSINESS
+  HOUSEWIFE
+  STUDENT
+  PROFESSIONAL
+  PRIVATE_SECTOR
+  AGRICULTURIST
+  GOVERMENT_SERVICE
+  PUBLIC_SECTOR
+  RETIRED
+  OTHERS
+}
+
+enum OTPPreferenceType {
+  EMAIL
+  SMS
+}
+
+enum SettlementStatus {
+  PENDING
+  SETTLED
+  FAILED
+}
+
+enum PositionCloseReason {
+  USER
+  ADMIN
+  STOP_OUT
+  MARGIN_CALL
+  EXPIRY
+}
+
+enum SyncStatus {
+  PENDING
+  SYNCED
+  OUT_OF_SYNC
+  FAILED
+}
+
+enum EmploymentStatus {
+  UNEMPLOYED
+  EMPLOYED
+  BUSINESS_OWNER_OR_SELF_EMPLOYED
+  RETIRED
+  STUDENT
+  OTHER
+}
+
+enum EducationLevel {
+  NONE
+  HIGH_SCHOOL
+  BACHELORS
+  MASTERS
+  DOCTORATE
+  OTHER
+}
+
+enum SourceOfWealth {
+  EMPLOYMENT_OR_BUSINESS_PROCEEDS
+  SAVINGS_OR_INVESTMENTS
+  GIFTS_OR_INHERITANCE
+  OTHER
+}
+
+enum ExperienceLevel {
+  LESS_THAN_1_YEAR
+  ONE_TO_THREE_YEARS
+  MORE_THAN_3_YEARS
+}
+
+enum KycDocumentType {
+  IDENTITY_PROOF
+  ADDRESS_PROOF
+  PHOTO
+  SIGNATURE
+  OTHER
+}
+
+enum KycDocumentStatus {
+  PENDING
+  SUBMITTED
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum CredentialType {
+  TRADER
+  MONEY_MANAGER
+}
+
+enum FundOperationType {
+  BALANCE
+  CREDIT
+  BONUS
+  COMMISSION
+  SWAP
+  ADJUSTMENT
+  INTERNAL_TRANSFER
+  REVERSAL
+}
+
+enum TransactionSource {
+  CLIENT
+  BACKOFFICE
+  SYSTEM
+  MT5_SYNC
+}
+
+enum OrderSource {
+  WEB
+  MOBILE
+  DESKTOP
+  API
+  DEALER
+  EXPERT
+  SYSTEM
+}
+
+enum ServerStatus {
+  ONLINE
+  DEGRADED
+  OFFLINE
+  DRAINING
+  MAINTENANCE
+}
+
+enum ServerType {
+  TRADE
+  HISTORY
+  ACCESS
+  BACKUP
+}
+
+enum HealthStatus {
+  HEALTHY
+  UNHEALTHY
+  UNKNOWN
+}
+
+enum Environment {
+  PROD
+  STAGING
+  DEV
+}
+
+enum ExecutionEventType {
+  ORDER_SUBMITTED
+  ORDER_ACCEPTED
+  ORDER_REJECTED
+  ORDER_CANCELLED
+  ORDER_EXPIRED
+  ORDER_FILLED
+  DEAL_BOOKED
+  POSITION_OPENED
+  POSITION_UPDATED
+  POSITION_CLOSED
+  BALANCE_OPERATION_POSTED
+  MARGIN_SNAPSHOT
+  ROUTING_ASSIGNED
+}
+
+enum QuoteStatus {
+  VALID
+  STALE
+  REJECTED
+}
+
+enum SnapshotSource {
+  SYSTEM
+  ENGINE
+  DEALER
+  RECONCILIATION
+}
+
+enum DealerInterventionStatus {
+  PENDING
+  ASSIGNED
+  APPROVED
+  REJECTED
+  REQUOTED
+  RELEASED
+  CANCELLED
+}
+
+enum DealerActionType {
+  ASSIGN
+  HOLD
+  APPROVE
+  REJECT
+  REQUOTE
+  RELEASE
+  CANCEL
+}
+
+enum GatewayMessageDirection {
+  OUTBOUND
+  INBOUND
+  INTERNAL
+}
+
+enum GatewayMessageType {
+  NEW_ORDER
+  MODIFY_ORDER
+  CANCEL_ORDER
+  EXECUTION_REPORT
+  QUOTE
+  HEARTBEAT
+  DEALER_REQUEST
+  DEALER_RESPONSE
+}
+
+enum GatewayMessageStatus {
+  SENT
+  RECEIVED
+  ACKNOWLEDGED
+  FAILED
+  TIMEOUT
+}
+
+enum Permission {
+  CREATE_STAFF
+  VIEW_STAFF
+  EDIT_STAFF
+  DELETE_STAFF
+  CREATE_MANAGER_STAFF
+  CREATE_SYSTEM_STAFF
+  VIEW_MANAGER_STAFF
+  EDIT_MANAGER_STAFF
+  DELETE_MANAGER_STAFF
+  SWAP_BALANCE
+  ADD_BALANCE
+  PLATFORM_CHARGES
+  MAX_USERS
+  CREATE_USERS
+  VIEW_USERS
+  EDIT_USERS
+  DELETE_USERS
+  UPDATE_KYC
+  VIEW_KYC
+  CREATE_FUNDS
+  VIEW_FUNDS
+  EDIT_FUNDS
+  DELETE_FUNDS
+  VIEW_ORDERS
+  EDIT_ORDERS
+  DELETE_ORDERS
+  CREATE_ORDERS
+  CREATE_ROLES
+  VIEW_ROLES
+  EDIT_ROLES
+  DELETE_ROLES
+  CREATE_INSTRUMENTS
+  VIEW_INSTRUMENTS
+  EDIT_INSTRUMENTS
+  DELETE_INSTRUMENTS
+  CREATE_GROUPS
+  VIEW_GROUPS
+  EDIT_GROUPS
+  DELETE_GROUPS
+  COMMISSION_GROUPS
+  VIEW_TRADES
+  EDIT_TRADES
+  DELETE_TRADES
+  CREATE_REPORTS
+  EDIT_REPORTS
+  VIEW_REPORTS
+  DELETE_REPORTS
+  VIEW_TRANSACTIONS
+  UPDATE_TRANSACTIONS
+  CREATE_TRANSACTIONS
+  DELETE_TRANSACTIONS
+  UPDATE_TICKETS
+  VIEW_TICKETS
+  CREATE_CURRENCY
+  UPDATE_CURRENCY
+  VIEW_CURRENCY
+  DELETE_CURRENCY
+  CREATE_SERVER
+  VIEW_SERVER
+  EDIT_SERVER
+  DELETE_SERVER
+  VIEW_CALENDER
+  CREATE_CALENDER_TRADE
+  UPDATE_CALENDER_TRADE
+  DELETE_CALENDER_TRADE
+  CREATE_VENDOR
+  VIEW_VENDOR
+  EDIT_VENDOR
+  MANAGE_VENDOR_CONFIG
+  VIEW_TRADING_ACCOUNTS
+  CREATE_TRADING_ACCOUNTS
+  MANAGE_TRADING_GROUPS
+  MANAGE_MARGIN_PROFILES
+  VIEW_AUDIT_LOG
+}
+
+// ============================================================
+// NEW ENUMS (from MT5 Group UI)
+// ============================================================
+enum PushNotificationMode {
+  NONE
+  ORDERS
+  DEALS
+  BALANCE
+}
+
+enum ReportGenerationMode {
+  DISABLED
+  END_OF_DAY_AND_END_OF_MONTH
+  END_OF_DAY_ONLY
+  END_OF_MONTH_ONLY
+}
+
+enum NewsMode {
+  TOPICS_ONLY
+  DISABLED
+  FULL_PACKAGE
+}
+
+enum TradingSignalsMode {
+  ALL_BROKERS
+  SAME_BROKER_ONLY
+  DISABLED
+}
+
+enum RiskManagementType {
+  RETAIL_FOREX
+  CFD
+  FUTURES
+}
+
+enum CommissionRangeType {
+  VOLUME
+  TURNOVER
+}
+
+enum CommissionChargeFrequency {
+  INSTANT
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum DealAction {
+  BUY
+  SELL
+  ALL
+}
+
+enum DealProfit {
+  PROFIT
+  LOSS
+  ALL
+}
+
+enum CommissionType {
+  STANDARD
+  AGENT
+  FEE
+}
+
+enum CommissionMode {
+  PER_TRADE
+  PER_LOT
+  PERCENT
+}
+
+enum FirewallAction {
+  ALLOW
+  DENY
+}
+
+model AccountGroup {
+  id                 String   @id @default(cuid())
+  vendorId           String
+  name               String
+  fullPath           String   @unique
+  description        String?
+  company            String?
+  currency           String   @default("USD")
+  currencyDigits     Int      @default(2)
+  accountType        Int      @default(0)
+  defaultLeverage    Int      @default(0)
+  defaultDeposit     Decimal  @default(0.0) @db.Decimal(20, 2)
+  flags              Int      @default(0)
+  availableLeverages String?
+  allowedCountries   String?
+  confirmationEmail  String?
+  agreements         Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  vendor             Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@index([fullPath])
+}
+
+model MarketDataFeeder {
+  id                  String                  @id @default(cuid())
+  vendorId            String
+  name                String
+  module              String?
+  gatewayServer       String?
+  gatewayLogin        String?
+  gatewayPasswordEnc  String? // @encrypted - must be encrypted at application layer
+  feedServer          String?
+  feedLogin           String?
+  feedPasswordEnc     String? // @encrypted - must be encrypted at application layer
+  enable              Boolean                 @default(true)
+  mode                Int                     @default(1)
+  timeoutReconnect    Int                     @default(10)
+  timeoutSleep        Int                     @default(60)
+  attemptsSleep       Int                     @default(5)
+  feederId            String?
+  stateConnection     Int?
+  stateLastTime       DateTime?
+  stateCompany        String?
+  stateIssuer         String?
+  stateTickStatsCount Int?
+  stateTicksCount     Int?
+  stateBooksCount     Int?
+  stateNewsCount      Int?
+  stateBytesReceived  Int?
+  stateBytesSent      Int?
+  stateFlags          Int?
+  params              Json?
+  symbolPatterns      Json?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  vendor              Vendor                  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  symbolTranslations  FeedSymbolTranslation[]
+
+  @@unique([vendorId, name])
+  @@index([vendorId])
+}
+
+model FeedSymbolTranslation {
+  id             String           @id @default(cuid())
+  feederId       String
+  sourceSymbol   String
+  targetSymbol   String
+  bidMarkup      Decimal          @default(0.0) @db.Decimal(12, 4)
+  askMarkup      Decimal          @default(0.0) @db.Decimal(12, 4)
+  digitsOverride Int?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  feeder         MarketDataFeeder @relation(fields: [feederId], references: [id], onDelete: Cascade)
+
+  @@unique([feederId, sourceSymbol])
+  @@index([feederId])
+}
+
+model LiquidityGateway {
+  id                      String                     @id @default(cuid())
+  vendorId                String
+  name                    String
+  module                  String?
+  gatewayServer           String?
+  gatewayLogin            String?
+  gatewayPasswordEnc      String? // @encrypted - must be encrypted at application layer
+  tradingServer           String?
+  tradingLogin            String?
+  tradingPasswordEnc      String? // @encrypted - must be encrypted at application layer
+  enable                  Boolean                    @default(true)
+  flags                   Int                        @default(0)
+  gatewayId               String?
+  gatewayType             String?
+  accountSummary          Boolean                    @default(false)
+  timeoutReconnect        Int                        @default(10)
+  timeoutSleep            Int                        @default(60)
+  attemptsSleep           Int                        @default(5)
+  transactionsCollectDays Int                        @default(0)
+  stateConnection         Int?
+  stateLastTime           DateTime?
+  stateCompany            String?
+  stateIssuer             String?
+  stateTickStatsCount     Int?
+  stateTicksCount         Int?
+  stateBooksCount         Int?
+  stateTradeAverageTime   Int?
+  stateTradeRequestsCount Int?
+  stateBytesReceived      Int?
+  stateBytesSent          Int?
+  params                  Json?
+  symbolPatterns          Json?
+  groupPatterns           Json?
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
+  vendor                  Vendor                     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  symbolTranslations      GatewaySymbolTranslation[]
+
+  @@unique([vendorId, name])
+  @@index([vendorId])
+}
+
+model GatewaySymbolTranslation {
+  id             String           @id @default(cuid())
+  gatewayId      String
+  sourceSymbol   String
+  targetSymbol   String
+  bidMarkup      Decimal          @default(0.0) @db.Decimal(12, 4)
+  askMarkup      Decimal          @default(0.0) @db.Decimal(12, 4)
+  digitsOverride Int?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  gateway        LiquidityGateway @relation(fields: [gatewayId], references: [id], onDelete: Cascade)
+
+  @@unique([gatewayId, sourceSymbol])
+  @@index([gatewayId])
+}
+
+model ServerPlugin {
+  id        String   @id @default(cuid())
+  vendorId  String
+  serverId  String
+  name      String
+  module    String
+  enable    Boolean  @default(true)
+  flags     Int      @default(0)
+  params    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, serverId, name])
+  @@index([vendorId, serverId])
+}
+
+model ReportTemplate {
+  id        String   @id @default(cuid())
+  vendorId  String
+  serverId  String
+  name      String
+  template  String
+  enable    Boolean  @default(true)
+  params    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, serverId, name])
+  @@index([vendorId, serverId])
+}
+
+model RoutingRule {
+  id                String                 @id @default(cuid())
+  vendorId          String
+  name              String
+  mode              Boolean                @default(true)
+  requestMask       BigInt?
+  type              Int?
+  flags             Int                    @default(0)
+  action            Int
+  actionValueInt    Int                    @default(0)
+  actionValueUInt   Int                    @default(0)
+  actionValueFloat  Decimal?               @db.Decimal(20, 8)
+  actionValueString String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  vendor            Vendor                 @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  conditions        RoutingRuleCondition[]
+  dealers           RoutingRuleDealer[]
+
+  @@index([vendorId])
+  @@index([mode])
+}
+
+model RoutingRuleCondition {
+  id            String      @id @default(cuid())
+  ruleId        String
+  conditionType Int
+  ruleOperator  Int         @default(0)
+  valueInt      Int         @default(0)
+  valueUInt     Int         @default(0)
+  valueFloat    Decimal?    @db.Decimal(20, 8)
+  valueString   String?
+  orId          Int         @default(0)
+  rule          RoutingRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId])
+}
+
+model RoutingRuleDealer {
+  id       String      @id @default(cuid())
+  ruleId   String
+  dealerId String
+  rule     RoutingRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, dealerId])
+  @@index([ruleId])
+}
+
+model HistorySyncConfig {
+  id             String   @id @default(cuid())
+  vendorId       String
+  enable         Boolean  @default(true)
+  server         String
+  serverType     Int      @default(1)
+  mode           Int      @default(0)
+  fromTime       Int      @default(0)
+  toTime         Int      @default(0)
+  timeCorrect    Int      @default(0)
+  flags          Int      @default(0)
+  data           Int      @default(0)
+  login          String?
+  passwordEnc    String? // @encrypted - must be encrypted at application layer
+  symbolPatterns Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  vendor         Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+}
+
+model SubscriptionProduct {
+  id                String                @id @default(cuid())
+  vendorId          String
+  parentId          String?
+  type              Int                   @default(1)
+  name              String
+  url               String?
+  agreementUrl      String?
+  flags             Int                   @default(0)
+  control           Int                   @default(0)
+  image             Int                   @default(0)
+  imageUrl          String?
+  period            Int                   @default(0)
+  periodCustom      Int                   @default(0)
+  freePeriod        Int                   @default(0)
+  freePeriodCustom  Int                   @default(0)
+  price             Decimal               @default(0.0) @db.Decimal(10, 4)
+  priceCurrency     String                @default("USD")
+  priceProfessional Decimal               @default(0.0) @db.Decimal(10, 4)
+  priceCost         Decimal               @default(0.0) @db.Decimal(10, 4)
+  dependsId         String?
+  paymentMethods    Int                   @default(1)
+  productId         Int                   @default(0)
+  productIdPro      Int                   @default(0)
+  description       String?
+  countries         Json?
+  groups            Json?
+  symbols           Json?
+  news              Json?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  vendor            Vendor                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  parent            SubscriptionProduct?  @relation("SubscriptionHierarchy", fields: [parentId], references: [id])
+  children          SubscriptionProduct[] @relation("SubscriptionHierarchy")
+  dependsOn         SubscriptionProduct?  @relation("SubscriptionDependency", fields: [dependsId], references: [id])
+  dependedOnBy      SubscriptionProduct[] @relation("SubscriptionDependency")
+
+  @@index([vendorId])
+  @@index([parentId])
+  @@index([dependsId])
+}
+
+model VendorFirewallRule {
+  id        String         @id @default(cuid())
+  vendorId  String
+  ipFrom    String
+  ipTo      String
+  action    FirewallAction @default(ALLOW)
+  comment   String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  vendor    Vendor         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, ipFrom, ipTo])
+  @@index([vendorId])
+}
+
+model VendorTimeConfig {
+  id               String   @id @default(cuid())
+  vendorId         String   @unique
+  timeZone         Int      @default(0)
+  daylight         Int      @default(0)
+  daylightState    Int      @default(0)
+  timeServer       String?
+  tradingHoursMask Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  vendor           Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+model TradingHoliday {
+  id          String               @id @default(cuid())
+  vendorId    String
+  mode        Int                  @default(1)
+  date        DateTime
+  fromMinute  Int
+  toMinute    Int
+  description String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  vendor      Vendor               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  paths       TradingHolidayPath[]
+
+  @@unique([vendorId, date, fromMinute, toMinute])
+  @@index([vendorId, date])
+}
+
+model TradingHolidayPath {
+  id          String         @id @default(cuid())
+  holidayId   String
+  pathPattern String
+  holiday     TradingHoliday @relation(fields: [holidayId], references: [id], onDelete: Cascade)
+
+  @@unique([holidayId, pathPattern])
+  @@index([holidayId])
+}
+
+model VendorEmailConfig {
+  id          String   @id @default(cuid())
+  vendorId    String
+  name        String
+  senderMail  String
+  senderName  String?
+  server      String
+  login       String
+  passwordEnc String // @encrypted - must be encrypted at application layer
+  flags       Int      @default(1)
+  stats       Json?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, name])
+  @@index([vendorId])
+}
+
+model VendorWebServiceConfig {
+  id        String          @id @default(cuid())
+  vendorId  String          @unique
+  domain    String
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  vendor    Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  webhooks  VendorWebhook[]
+}
+
+model VendorWebhook {
+  id          String                 @id @default(cuid())
+  configId    String
+  flags       Int                    @default(1)
+  address     String                 @default("*")
+  allowedIPs  String?
+  managerOnly Boolean                @default(false)
+  comment     String?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  config      VendorWebServiceConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+
+  @@index([configId])
+}
+
+model AutomationRule {
+  id                String                @id @default(cuid())
+  parentId          String?
+  vendorId          String?
+  name              String
+  flags             Int                   @default(0)
+  triggerType       Int                   @default(0)
+  timeStart         Int                   @default(0)
+  timeExpire        Int                   @default(0)
+  timeWeekdays      Int                   @default(0)
+  timeMonths        Int                   @default(0)
+  timeMonthDays     Int                   @default(0)
+  eventPauseMinutes Int                   @default(0)
+  eventPauseHours   Int                   @default(0)
+  eventPauseDays    Int                   @default(0)
+  eventRepeats      Int                   @default(0)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  vendor            Vendor?               @relation(fields: [vendorId], references: [id])
+  parent            AutomationRule?       @relation("RuleHierarchy", fields: [parentId], references: [id])
+  children          AutomationRule[]      @relation("RuleHierarchy")
+  conditions        AutomationCondition[]
+  actions           AutomationAction[]
+
+  @@index([vendorId])
+  @@index([parentId])
+}
+
+model AutomationCondition {
+  id            String         @id @default(cuid())
+  ruleId        String
+  conditionType Int
+  ruleOperator  Int            @default(0)
+  valueInt      Int            @default(0)
+  valueUInt     Int            @default(0)
+  valueFloat    Decimal?       @db.Decimal(20, 8)
+  valueString   String?
+  orId          Int            @default(0)
+  rule          AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId])
+}
+
+model AutomationAction {
+  id         String                  @id @default(cuid())
+  ruleId     String
+  actionType Int
+  name       String?
+  rule       AutomationRule          @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  params     AutomationActionParam[]
+}
+
+model AutomationActionParam {
+  id         String           @id @default(cuid())
+  actionId   String
+  paramType  Int
+  paramInt   Int              @default(0)
+  paramUInt  Int              @default(0)
+  paramFloat Decimal?         @db.Decimal(20, 8)
+  paramPack  String?
+  action     AutomationAction @relation(fields: [actionId], references: [id], onDelete: Cascade)
+
+  @@index([actionId])
+}
+
+model VendorVpsConfig {
+  id        String   @id @default(cuid())
+  vendorId  String   @unique
+  flags     Int      @default(0)
+  rules     Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}

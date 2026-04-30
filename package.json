@@ -1,0 +1,32 @@
+{
+  "name": "postgres-timescale-etl-pipeline",
+  "version": "1.0.0",
+  "author": "CVS CHARAN",
+  "description": "Production ETL pipeline for migrating PriceHistory OHLCV data from PostgreSQL (Prisma) to TimescaleDB",
+  "type": "module",
+  "scripts": {
+    "preflight": "psql $SOURCE_DATABASE_URL -f sql/00-preflight.sql",
+    "setup": "psql $TIMESCALE_DATABASE_URL -f sql/01-create-target.sql",
+    "migrate": "bun run src/migrate.ts",
+    "migrate:dry-run": "bun run src/migrate.ts --dry-run",
+    "validate": "bun run src/validate.ts",
+    "post-load": "psql $TIMESCALE_DATABASE_URL -f sql/04-post-load.sql",
+    "pipeline": "npm run preflight && npm run setup && npm run migrate && npm run validate && npm run post-load",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "chalk": "^5.6.2",
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.1",
+    "pg-copy-streams": "^6.0.6"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10",
+    "@types/pg-copy-streams": "^1.2.5",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
